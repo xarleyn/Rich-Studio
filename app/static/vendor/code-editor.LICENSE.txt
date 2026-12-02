@@ -198,7 +198,7 @@ THE SOFTWARE.
 
 -----
 
-@codemirror/lint@6.9.7
+@codemirror/lint@6.9.8
 MIT License
 
 Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
