@@ -15,6 +15,7 @@ export function updateBadge() {
   const last = (S.spec.changes[0] || {}).at || 0;
   const fresh = last > store.get('seenChanges', 0);
   const check = S.spec.last_check;
+  b.classList.toggle('has-gaps', S.spec.gaps.length > 0);
   b.classList.toggle('new', fresh);
   b.classList.toggle('warn', !fresh && (S.spec.gaps.length > 0 || !!(check && check.error)));
   b.title = tr('Редактор построен по ') + S.spec.version + (S.spec.release_date ? ' (' + S.spec.release_date + ')' : '')
@@ -34,7 +35,7 @@ export function gapsList(gaps) {
   if (!gaps.length) return [h('p', { class: 'ok small', text: tr('✓ Подписи, предпросмотр и экспорт в HTML знают все блоки, элементы текста и их поля.') })];
   const kind = { block: tr('блок'), inline: tr('элемент текста'), object: tr('вложенный объект') };
   const part = { labels: tr('нет русской подписи (в палитре видно имя из спецификации)'), preview: tr('нет отрисовки (в предпросмотре заглушка с JSON, в Telegram уйдёт как есть)'), export: tr('экспорт в HTML пока не поддерживает этот тип') };
-  return [h('p', { class: 'w small', text: tr('Чего пока не хватает редактору. Пост с этими блоками всё равно отправится; поправить можно в коде или дождаться еженедельного PR.') }),
+  return [h('p', { class: 'w small', text: tr('Редактор расходится со спецификацией. При отправке Telegram проверит исходные поля поста.') }),
     h('ul', { class: 'changes' }, gaps.map((g) => {
       const detail = g.part === 'fields' ? (g.gone ? tr('поле удалено из спецификации') : tr('новое поле пока не поддерживается предпросмотром и экспортом в HTML')) : part[g.part] || g.part;
       return h('li', {}, h('code', { text: g.field ? `${g.name}.${g.field}` : g.name }), ` (${kind[g.kind]} ${g.type}): `, h('span', { class: 'muted', text: detail }));

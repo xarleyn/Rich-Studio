@@ -676,7 +676,7 @@ export default {
   "новое поле пока не поддерживается предпросмотром и экспортом в HTML": "preview and HTML export do not support this new field yet",
   "нет русской подписи (в палитре видно имя из спецификации)": "label missing (the palette shows the spec name)",
   "нет отрисовки (в предпросмотре заглушка с JSON, в Telegram уйдёт как есть)": "renderer missing (preview shows a JSON placeholder; sent to Telegram unchanged)",
-  "Чего пока не хватает редактору. Пост с этими блоками всё равно отправится; поправить можно в коде или дождаться еженедельного PR.": "Missing editor support. These blocks can still be published; update the code or wait for the weekly PR.",
+  "Редактор расходится со спецификацией. При отправке Telegram проверит исходные поля поста.": "The editor differs from the spec. Telegram validates the original post fields when you send it.",
   "элемент текста": "text element",
   "Не удалось скачать спецификацию: ": "Could not download spec: ",
   ". Работаю по ": ". Using ",

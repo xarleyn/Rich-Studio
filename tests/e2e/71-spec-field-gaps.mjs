@@ -15,13 +15,14 @@ export default async function ({ BASE, browser, check }) {
         await route.fulfill({ response, json: spec });
       });
       await page.goto(BASE + '/?lang=' + lang);
-      await page.locator('#spec-badge').click();
+      await page.locator('#spec-badge.has-gaps').click();
       const dialog = page.locator('dialog[open]');
       const row = (name) => dialog.locator('li').filter({ has: page.getByText(name, { exact: true }) });
       const newField = await row('pullquote.blocks').innerText();
       const oldField = await row('pullquote.text').innerText();
+      const fits = await dialog.evaluate((el) => el.getBoundingClientRect().right <= innerWidth && el.scrollWidth <= el.clientWidth + 1);
       check('Spec dialog distinguishes added and removed fields (' + lang + ')',
-        newField.includes(added) && oldField.includes(removed), newField + ' / ' + oldField);
+        newField.includes(added) && oldField.includes(removed) && fits, newField + ' / ' + oldField);
       await page.screenshot({ path: `test-results/ui/spec-field-gaps-${width}.png` });
     } finally { await page.close(); }
   }
