@@ -6,7 +6,7 @@ use crate::{
     account_context::AccountContext,
     errors::ImportError,
     settings::Settings,
-    spec::import_content::{Converter, entities_text},
+    spec::import_content::{Converter, entities_blocks},
 };
 use grammers_client::Client;
 use grammers_tl_types as tl;
@@ -66,9 +66,7 @@ pub async fn message_blocks(
     let mut blocks = Vec::new();
     if !message.message.is_empty() {
         let entities = mt_entities(message.entities.as_deref().unwrap_or(&[]))?;
-        blocks.push(
-            json!({"type":"paragraph","text":entities_text(&message.message,&entities,warnings)?}),
-        );
+        blocks.extend(entities_blocks(&message.message, &entities, warnings)?);
     }
     let media = match &message.media {
         Some(tl::enums::MessageMedia::Photo(photo)) => {

@@ -184,5 +184,48 @@ fn gaps_report_a_new_rich_block_and_the_bundled_types_are_complete() {
         .collect::<std::collections::BTreeSet<_>>();
     assert!(found.contains(&("labels".to_owned(), "hologram".to_owned())));
     assert!(found.contains(&("preview".to_owned(), "hologram".to_owned())));
-    assert!(gaps(&bundled["types"]).is_empty());
+    assert!(found.contains(&("export".to_owned(), "hologram".to_owned())));
+    assert_eq!(found.len(), 3);
+    assert_eq!(gaps(&bundled["types"]), Vec::<Value>::new());
+}
+
+#[test]
+fn export_detects_changed_block_inline_and_nested_fields() {
+    let bundled: Value = serde_json::from_str(BUNDLED).expect("bundled spec");
+    let mut types = bundled["types"].clone();
+    let quote = types["InputRichBlockPullQuotation"]["fields"]
+        .as_array_mut()
+        .expect("fields");
+    quote.retain(|f| f["name"] != "text");
+    quote.push(json!({"name":"blocks"}));
+    for (ty, field) in [
+        ("RichTextUrl", "is_trusted"),
+        ("InputRichBlockListItem", "icon"),
+        ("RichBlockTableCell", "background"),
+        ("RichBlockCaption", "align"),
+    ] {
+        types[ty]["fields"]
+            .as_array_mut()
+            .expect("fields")
+            .push(json!({"name":field}));
+    }
+    let found = gaps(&types);
+    assert_eq!(found.len(), 6, "{found:?}");
+    for (kind, key, field, gone) in [
+        ("block", "pullquote", "blocks", false),
+        ("block", "pullquote", "text", true),
+        ("inline", "url", "is_trusted", false),
+        ("object", "item", "icon", false),
+        ("object", "cell", "background", false),
+        ("object", "caption", "align", false),
+    ] {
+        assert!(
+            found.iter().any(|g| g["part"] == "fields"
+                && g["kind"] == kind
+                && g["name"] == key
+                && g["field"] == field
+                && g["gone"] == gone),
+            "{found:?}"
+        );
+    }
 }

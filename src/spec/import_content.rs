@@ -10,7 +10,7 @@ mod render;
 
 pub use self::{
     blocks::Converter,
-    inline::{entities_text, escape_html, plain, safe_link, text_html},
+    inline::{entities_blocks, entities_text, escape_html, plain, safe_link, text_html},
     render::representations,
 };
 

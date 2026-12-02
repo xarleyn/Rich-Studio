@@ -144,14 +144,14 @@ class Converter:
             return {"type": "mathematical_expression", "expression": v["source"]}
         if name in {"Blockquote", "BlockquoteBlocks", "Pullquote"}:
             credit = self.text(v.get("caption"), depth + 1)
-            if name == "Pullquote" or v.get("collapsed"):
-                return {
-                    "type": "pullquote" if name == "Pullquote" else "expandable_blockquote",
-                    "text": text(),
-                    "credit": credit,
-                }
+            if name == "Pullquote":
+                return {"type": "pullquote", "text": text(), "credit": credit}
             blocks = self.blocks(v["blocks"], depth) if "blocks" in v else [{"type": "paragraph", "text": text()}]
-            return {"type": "blockquote", "blocks": blocks, "credit": credit}
+            return {
+                "type": "expandable_blockquote" if v.get("collapsed") else "blockquote",
+                "blocks": blocks,
+                "credit": credit,
+            }
         if name in {"List", "OrderedList"}:
             items = []
             counter = v.get("start") or (len(v["items"]) if v.get("reversed") else 1)

@@ -2,8 +2,7 @@
 //
 // Downloads the spec (SPEC_URL, by default telegram-bot-api-spec on GitHub), checks its shape,
 // and replaces the bundled copy byte for byte when the version or the tracked types changed.
-// Prints what changed in the rich types and methods, then what labels.js and render.js still lack
-// (the same list the Rust gaps test in src/spec/source.rs checks).
+// Reports changes to rich types and methods and gaps in labels, preview and HTML export.
 // SPEC_URL may also be a local path or a file:// URL for offline checks.
 // Exit code: 0 nothing new, 10 the bundled spec was updated, 1 download or check failed.
 //
@@ -105,16 +104,23 @@ try
 }
 catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
 {
-    Console.WriteLine($"не удалось проверить подписи и предпросмотр: {error.Message}");
+    Console.WriteLine($"не удалось проверить покрытие редактора: {error.Message}");
     return 1;
 }
 
 Console.WriteLine(
     missing.Count > 0
-        ? "\nЧего не хватает редактору (Rust-тест gaps в src/spec/source.rs):"
-        : "\nПодписи и предпросмотр уже знают всё новое.");
+        ? "\nЧего не хватает редактору:"
+        : "\nПодписи, предпросмотр и экспорт в HTML поддерживают новую спецификацию.");
 foreach (var gap in missing)
-    Console.WriteLine($"- {gap.Kind} {gap.Name} ({gap.Type}): {gap.Where} в app/static/{gap.File}");
+{
+    var location = $"{gap.Where} в app/static/{gap.File}";
+    var action = gap.Field is null ? $"добавьте в {location}"
+        : gap.Gone ? $"поля больше нет, уберите из {location} и проверьте render.js"
+        : $"добавьте в {location} и render.js либо укажите в NOT_IN_HTML";
+    var name = gap.Field is null ? gap.Name : $"{gap.Name}.{gap.Field}";
+    Console.WriteLine($"- {gap.Kind} {name} ({gap.Type}): {action}");
+}
 return Updated;
 
 static string FindRepoRoot()
@@ -258,6 +264,7 @@ static List<DiffItem> DiffSpecs(JsonNode oldData, JsonNode newData)
 
 static List<Gap> Gaps(string repoRoot, JsonNode types)
 {
+    const string exportFile = "js/html-export.js";
     var parts = new[]
     {
         (Part: "labels", File: "js/labels.js", Base: "InputRichBlock", Where: "BLOCK_LABELS"),
@@ -282,10 +289,42 @@ static List<Gap> Gaps(string repoRoot, JsonNode types)
                     constant,
                     typeName));
     }
+    var export = File.ReadAllText(Path.Combine(repoRoot, "app", "static", exportFile));
+    var excluded = ObjectLists(export, "NOT_IN_HTML");
+    var objects = new Dictionary<string, string>
+    {
+        ["item"] = "InputRichBlockListItem", ["cell"] = "RichBlockTableCell", ["caption"] = "RichBlockCaption"
+    };
+    foreach (var (where, kind, members) in new[] {
+        ("BLOCK_FIELDS", "block", Consts(types, "InputRichBlock")),
+        ("INLINE_FIELDS", "inline", Consts(types, "RichText")),
+        ("PARTS", "object", objects)
+    })
+    {
+        var rows = ObjectLists(export, where);
+        foreach (var (key, typeName) in members)
+        {
+            if (types[typeName] is not { } definition) continue;
+            var gap = new Gap("export", exportFile, where, kind, key, typeName);
+            if (!rows.TryGetValue(key, out var listed))
+            {
+                output.Add(gap);
+                continue;
+            }
+            var fields = FieldNames(definition).ToHashSet(StringComparer.Ordinal);
+            if (kind != "object") fields.Remove("type");
+            if (excluded.TryGetValue(typeName, out var skipped)) fields.ExceptWith(skipped);
+            foreach (var field in fields.Except(listed))
+                output.Add(gap with { Part = "fields", Field = field });
+            foreach (var field in listed.Except(fields))
+                output.Add(gap with { Part = "fields", Field = field, Gone = true });
+        }
+    }
     return output
         .OrderBy(gap => gap.Part, StringComparer.Ordinal)
         .ThenBy(gap => gap.Kind, StringComparer.Ordinal)
         .ThenBy(gap => gap.Name, StringComparer.Ordinal)
+        .ThenBy(gap => gap.Field, StringComparer.Ordinal)
         .ToList();
 }
 
@@ -333,14 +372,25 @@ static HashSet<string> Union(HashSet<string> left, HashSet<string> right)
     return left;
 }
 
-static HashSet<string> ObjectKeys(string source, string variable)
+static string ObjectBody(string source, string variable)
 {
     var found = Regex.Match(
         source,
         $@"\b{Regex.Escape(variable)}\s*=\s*\{{(.*?)\}};",
         RegexOptions.Singleline);
     if (!found.Success) throw new InvalidOperationException($"{variable} not found");
-    return Regex.Matches(found.Groups[1].Value, @"(?:^|[,{\s])([a-z_]+)\s*:")
+    return found.Groups[1].Value;
+}
+
+static Dictionary<string, HashSet<string>> ObjectLists(string source, string variable) =>
+    Regex.Matches(ObjectBody(source, variable), @"(\w+)\s*:\s*\[([^\]]*)\]")
+        .ToDictionary(row => row.Groups[1].Value,
+            row => Regex.Matches(row.Groups[2].Value, @"'(\w+)'")
+                .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal));
+
+static HashSet<string> ObjectKeys(string source, string variable)
+{
+    return Regex.Matches(ObjectBody(source, variable), @"(?:^|[,{\s])([a-z_]+)\s*:")
         .Select(match => match.Groups[1].Value)
         .ToHashSet(StringComparer.Ordinal);
 }
@@ -358,7 +408,8 @@ static HashSet<string> FunctionCases(string source, string function, bool inline
 
 internal sealed record DiffItem(string Kind, string Name);
 
-internal sealed record Gap(string Part, string File, string Where, string Kind, string Name, string Type);
+internal sealed record Gap(string Part, string File, string Where, string Kind, string Name, string Type,
+    string? Field = null, bool Gone = false);
 
 internal static class Track
 {

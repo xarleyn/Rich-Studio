@@ -1,6 +1,7 @@
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 use super::Spec;
 use crate::spec::diff::{TRACK_METHODS, TRACK_PREFIXES};
@@ -8,6 +9,8 @@ use crate::spec::{enum_values, type_const};
 
 const LABELS: &str = include_str!("../../../app/static/js/labels.js");
 const RENDER: &str = include_str!("../../../app/static/render.js");
+const EXPORT: &str = include_str!("../../../app/static/js/html-export.js");
+const EXPORT_FILE: &str = "js/html-export.js";
 
 impl Spec {
     pub fn summary(&self) -> Value {
@@ -168,19 +171,19 @@ pub(super) fn consts(types: &Value, base: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-fn object_keys(source: &str, variable: &str) -> Vec<String> {
+fn object_body<'a>(source: &'a str, variable: &str) -> &'a str {
     let pattern = Regex::new(&format!(r"\b{variable}\s*=\s*\{{([\s\S]*?)\}};"))
         .unwrap_or_else(|error| panic!("JS regex: {error}"));
-    let Some(body) = pattern
+    pattern
         .captures(source)
         .and_then(|found| found.get(1))
-        .map(|body| body.as_str())
-    else {
-        return Vec::new();
-    };
+        .map_or("", |body| body.as_str())
+}
+
+fn object_keys(source: &str, variable: &str) -> Vec<String> {
     Regex::new(r"(?:^|[,{\s])([a-z_]+)\s*:")
         .unwrap_or_else(|error| panic!("JS key regex: {error}"))
-        .captures_iter(body)
+        .captures_iter(object_body(source, variable))
         .map(|key| key[1].to_owned())
         .collect()
 }
@@ -206,9 +209,93 @@ fn function_cases(source: &str, function: &str, inline: bool) -> Vec<String> {
         .collect()
 }
 
+type FieldTable = BTreeMap<&'static str, BTreeSet<&'static str>>;
+
+fn export_table(name: &str) -> FieldTable {
+    let rows = Regex::new(r"(\w+)\s*:\s*\[([^\]]*)\]")
+        .unwrap_or_else(|e| panic!("field table pattern: {e}"));
+    let field = Regex::new(r"'(\w+)'").unwrap_or_else(|e| panic!("field name pattern: {e}"));
+    rows.captures_iter(object_body(EXPORT, name))
+        .map(|row| {
+            let (_, [key, list]) = row.extract();
+            (
+                key,
+                field
+                    .captures_iter(list)
+                    .map(|m| m.extract::<1>().1[0])
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+fn export_gaps(types: &Value, output: &mut Vec<Value>) {
+    static BLOCKS: LazyLock<FieldTable> = LazyLock::new(|| export_table("BLOCK_FIELDS"));
+    static INLINE: LazyLock<FieldTable> = LazyLock::new(|| export_table("INLINE_FIELDS"));
+    static PARTS: LazyLock<FieldTable> = LazyLock::new(|| export_table("PARTS"));
+    static EXCLUDED: LazyLock<FieldTable> = LazyLock::new(|| export_table("NOT_IN_HTML"));
+    let objects = [
+        ("item", "InputRichBlockListItem"),
+        ("cell", "RichBlockTableCell"),
+        ("caption", "RichBlockCaption"),
+    ];
+    for (table, kind, rows, members) in [
+        (
+            "BLOCK_FIELDS",
+            "block",
+            &*BLOCKS,
+            consts(types, "InputRichBlock"),
+        ),
+        (
+            "INLINE_FIELDS",
+            "inline",
+            &*INLINE,
+            consts(types, "RichText"),
+        ),
+        (
+            "PARTS",
+            "object",
+            &*PARTS,
+            objects
+                .into_iter()
+                .filter(|(_, ty)| types.get(ty).is_some())
+                .map(|(key, ty)| (key.to_owned(), ty.to_owned()))
+                .collect(),
+        ),
+    ] {
+        for (key, ty) in members {
+            let gap =
+                json!({"file": EXPORT_FILE, "where": table, "kind": kind, "name": key, "type": ty});
+            let Some(listed) = rows.get(key.as_str()) else {
+                let mut missing = gap;
+                missing["part"] = json!("export");
+                output.push(missing);
+                continue;
+            };
+            let fields: BTreeSet<_> = types[&ty]["fields"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| f["name"].as_str())
+                .filter(|f| {
+                    (kind == "object" || *f != "type")
+                        && !EXCLUDED
+                            .get(ty.as_str())
+                            .is_some_and(|excluded| excluded.contains(f))
+                })
+                .collect();
+            for field in fields.symmetric_difference(listed) {
+                let mut missing = gap.clone();
+                missing["part"] = json!("fields");
+                missing["field"] = json!(field);
+                missing["gone"] = json!(!fields.contains(field));
+                output.push(missing);
+            }
+        }
+    }
+}
+
 pub(super) fn gaps(types: &Value) -> Vec<Value> {
-    let labels = LABELS;
-    let render = RENDER;
     let mut output = Vec::new();
     for (part, file, base, kind) in [
         ("labels", "js/labels.js", "InputRichBlock", "block"),
@@ -222,7 +309,7 @@ pub(super) fn gaps(types: &Value) -> Vec<Value> {
             (_, "InputRichBlock") => ("", "renderBlock", false),
             _ => ("", "renderRT", true),
         };
-        let source = if part == "labels" { labels } else { render };
+        let source = if part == "labels" { LABELS } else { RENDER };
         let mut known = if table.is_empty() {
             function_cases(source, function, kind == "inline")
         } else {
@@ -238,19 +325,10 @@ pub(super) fn gaps(types: &Value) -> Vec<Value> {
             }
         }
     }
-    output.sort_by(|left, right| {
-        format!(
-            "{}{}{}",
-            left["part"].as_str().unwrap_or_default(),
-            left["kind"].as_str().unwrap_or_default(),
-            left["name"].as_str().unwrap_or_default()
-        )
-        .cmp(&format!(
-            "{}{}{}",
-            right["part"].as_str().unwrap_or_default(),
-            right["kind"].as_str().unwrap_or_default(),
-            right["name"].as_str().unwrap_or_default()
-        ))
-    });
+    export_gaps(types, &mut output);
+    fn sort_key(gap: &Value) -> [&str; 4] {
+        ["part", "kind", "name", "field"].map(|key| gap[key].as_str().unwrap_or_default())
+    }
+    output.sort_by(|left, right| sort_key(left).cmp(&sort_key(right)));
     output
 }

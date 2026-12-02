@@ -3,7 +3,7 @@ use crate::{
     account_context::AccountContext,
     errors::ImportError,
     services::import_links::MessageLink,
-    spec::{import_content::entities_text, source::Spec},
+    spec::{import_content::entities_blocks, source::Spec},
 };
 use serde_json::{Value, json};
 
@@ -69,9 +69,7 @@ pub fn from_forward(
                     .or_else(|| message["caption_entities"].as_array())
                     .map(Vec::as_slice)
                     .unwrap_or(&[]);
-                blocks.push(
-                    json!({"type":"paragraph","text":entities_text(text,entities,&mut warnings)?}),
-                );
+                blocks.extend(entities_blocks(text, entities, &mut warnings)?);
             }
             for kind in ["animation", "photo", "video", "audio", "voice", "document"] {
                 if let Some(item) = message.get(kind).filter(|value| !value.is_null()) {

@@ -7,7 +7,9 @@ use rich_studio::{
         imports::{self, SavedMedia},
     },
     spec::{
-        import_content::{Converter, entities_text, plain, representations, text_html},
+        import_content::{
+            Converter, entities_blocks, entities_text, plain, representations, text_html,
+        },
         source::Spec,
         validator::Validator,
     },
@@ -277,7 +279,9 @@ fn converters_keep_nested_rich_blocks_and_unsupported_markers() -> TestResult {
         {"_":"PageBlockHeading2","text":{"_":"TextBold","text":{"_":"TextPlain","text":"Heading"}}},
         {"_":"PageBlockDetails","title":{"_":"TextPlain","text":"Details"},"open":true,"blocks":[{"_":"PageBlockParagraph","text":{"_":"TextPlain","text":"inside"}},{"_":"PageBlockPhoto","photo_id":42,"spoiler":true,"caption":{"text":{"_":"TextPlain","text":"Caption"},"credit":{"_":"TextPlain","text":"Author"}}}]},
         {"_":"PageBlockTable","title":{"_":"TextPlain","text":"Table"},"bordered":true,"rows":[{"cells":[{"header":true,"text":{"_":"TextPlain","text":"Cell"}}]}]},
-        {"_":"PageBlockFuture"}
+        {"_":"PageBlockFuture"},
+        {"_":"PageBlockBlockquoteBlocks","collapsed":true,"caption":"Автор","blocks":[{"_":"PageBlockHeading2","text":"Глава"}]},
+        {"_":"PageBlockBlockquote","collapsed":true,"text":"Старая цитата"}
     ]);
     let mut converter = Converter::new(BTreeMap::from([(
         "42".into(),
@@ -290,6 +294,14 @@ fn converters_keep_nested_rich_blocks_and_unsupported_markers() -> TestResult {
     assert_eq!(blocks[2]["cells"][0][0]["text"], "Cell");
     assert_eq!(converter.warnings.len(), 1);
     assert!(plain(&blocks[3]).contains("PageBlockFuture"));
+    assert_eq!(
+        blocks[4],
+        json!({"type":"expandable_blockquote","blocks":[{"type":"heading","size":2,"text":"Глава"}],"credit":"Автор"})
+    );
+    assert_eq!(
+        blocks[5]["blocks"][0],
+        json!({"type":"paragraph","text":"Старая цитата"})
+    );
     let dir = TempDir::new()?;
     let spec = Spec::load_initial(&settings(&dir)?);
     let report = Validator::new(&spec).check(&json!({"rich_message":{"blocks":blocks}}));
@@ -302,5 +314,31 @@ fn converters_keep_nested_rich_blocks_and_unsupported_markers() -> TestResult {
     assert_eq!(media[0]["media"]["media"], "upload:photo.jpg");
     assert!(!markdown.is_empty());
     assert!(html.contains("Caption"), "{html}");
+    assert!(
+        html.contains("<blockquote expandable><h2>Глава</h2><cite>Автор</cite></blockquote>"),
+        "{html}"
+    );
+    Ok(())
+}
+
+#[test]
+fn forward_preserves_block_entities_and_nested_formatting_in_utf16_ranges() -> TestResult {
+    let text = "😀\n\none\ntwo\nABC\n\nDEF\nend";
+    let entities = [
+        json!({"type":"pre","offset":4,"length":7,"language":"rust"}),
+        json!({"type":"expandable_blockquote","offset":12,"length":8}),
+        json!({"type":"bold","offset":13,"length":2}),
+    ];
+    let mut warnings = Vec::new();
+    assert_eq!(
+        entities_blocks(text, &entities, &mut warnings)?,
+        vec![
+            json!({"type":"paragraph","text":"😀"}),
+            json!({"type":"pre","language":"rust","text":"one\ntwo"}),
+            json!({"type":"expandable_blockquote","blocks":[{"type":"paragraph","text":["A",{"type":"bold","text":"BC"}]},{"type":"paragraph","text":"DEF"}]}),
+            json!({"type":"paragraph","text":"end"}),
+        ]
+    );
+    assert!(warnings.is_empty());
     Ok(())
 }

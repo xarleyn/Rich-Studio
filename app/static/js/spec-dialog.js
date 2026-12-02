@@ -19,7 +19,7 @@ export function updateBadge() {
   b.classList.toggle('warn', !fresh && (S.spec.gaps.length > 0 || !!(check && check.error)));
   b.title = tr('Редактор построен по ') + S.spec.version + (S.spec.release_date ? ' (' + S.spec.release_date + ')' : '')
     + (fresh ? tr('. Есть новое в API!') : '')
-    + (S.spec.gaps.length ? tr`. Редактору не хватает подписей или предпросмотра для ${S.spec.gaps.length} типов` : '')
+    + (S.spec.gaps.length ? tr`. Расхождений редактора со спецификацией: ${S.spec.gaps.length}` : '')
     + (check ? tr('. Проверено ') + when(check.at) + (check.error ? tr(': не удалось скачать') : '') : '');
 }
 
@@ -31,10 +31,14 @@ export function changesList(changes) {
 
 // what labels.js, render.js and html-export.js do not know yet: the editor still works, it only looks rougher
 export function gapsList(gaps) {
-  if (!gaps.length) return [h('p', { class: 'ok small', text: tr('✓ Подписи и предпросмотр знают все блоки и элементы текста этой версии.') })];
-  const part = { labels: tr('нет русской подписи (в палитре видно имя из спецификации)'), preview: tr('нет отрисовки (в предпросмотре заглушка с JSON, в Telegram уйдёт как есть)') };
+  if (!gaps.length) return [h('p', { class: 'ok small', text: tr('✓ Подписи, предпросмотр и экспорт в HTML знают все блоки, элементы текста и их поля.') })];
+  const kind = { block: tr('блок'), inline: tr('элемент текста'), object: tr('вложенный объект') };
+  const part = { labels: tr('нет русской подписи (в палитре видно имя из спецификации)'), preview: tr('нет отрисовки (в предпросмотре заглушка с JSON, в Telegram уйдёт как есть)'), export: tr('экспорт в HTML пока не поддерживает этот тип') };
   return [h('p', { class: 'w small', text: tr('Чего пока не хватает редактору. Пост с этими блоками всё равно отправится; поправить можно в коде или дождаться еженедельного PR.') }),
-    h('ul', { class: 'changes' }, gaps.map((g) => h('li', {}, h('code', { text: g.name }), ` (${g.kind === 'block' ? tr('блок') : tr('элемент текста')} ${g.type}): `, h('span', { class: 'muted', text: part[g.part] || g.part }))))];
+    h('ul', { class: 'changes' }, gaps.map((g) => {
+      const detail = g.part === 'fields' ? (g.gone ? tr('поле удалено из спецификации') : tr('новое поле пока не поддерживается предпросмотром и экспортом в HTML')) : part[g.part] || g.part;
+      return h('li', {}, h('code', { text: g.field ? `${g.name}.${g.field}` : g.name }), ` (${kind[g.kind]} ${g.type}): `, h('span', { class: 'muted', text: detail }));
+    }))];
 }
 
 /** Download the newest spec now; the badge, the palette and the forms follow. Returns a one-line summary. */
@@ -44,10 +48,10 @@ export async function refreshSpec() {
   S.spec = await api('GET', '/api/spec');
   updateBadge();
   if (r.updated) renderAll();
-  const gaps = S.spec.gaps.length ? tr` Не хватает подписей или предпросмотра: ${S.spec.gaps.length}.` : '';
+  const gaps = S.spec.gaps.length ? tr`. Расхождений редактора со спецификацией: ${S.spec.gaps.length}` : '';
   if (r.error) return { ok: false, text: tr('Не удалось скачать спецификацию: ') + r.error + tr('. Работаю по ') + S.spec.version + '.' };
-  if (r.updated) return { ok: true, text: tr`Обновлено: ${before} → ${S.spec.version}, изменений: ${(r.changes || []).length}.` + gaps };
-  return { ok: true, text: tr('Уже последняя версия: ') + S.spec.version + '.' + gaps };
+  if (r.updated) return { ok: true, text: tr`Обновлено: ${before} → ${S.spec.version}, изменений: ${(r.changes || []).length}` + gaps + '.' };
+  return { ok: true, text: tr('Уже последняя версия: ') + S.spec.version + gaps + '.' };
 }
 
 export function showSpec() {

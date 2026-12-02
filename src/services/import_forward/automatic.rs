@@ -7,7 +7,7 @@ use crate::{
     account_context::AccountContext,
     errors::ImportError,
     services::{bot_dialog::private_sender, listing},
-    spec::{self, import_content::entities_text, source::Spec},
+    spec::{self, import_content::entities_blocks, source::Spec},
     store::{db, drafts, meta},
 };
 use serde_json::{Map, Value, json};
@@ -159,7 +159,9 @@ fn content(spec: &Spec, message: &Value) -> Result<Content, ImportError> {
                 .or_else(|| message["caption_entities"].as_array())
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            result.text.push(json!({"type":"paragraph","text":entities_text(text,entities,&mut result.warnings)?}));
+            result
+                .text
+                .extend(entities_blocks(text, entities, &mut result.warnings)?);
         }
         let media_fields = media_fields(spec);
         for (kind, key) in &media_fields {

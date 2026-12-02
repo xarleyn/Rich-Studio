@@ -98,6 +98,7 @@ pub fn mt_entities(values: &[tl::enums::MessageEntity]) -> Result<Vec<Value>, Im
                 .trim_start_matches("MessageEntity");
             let kind = match name {
                 "Strike" => "strikethrough".to_owned(),
+                "Blockquote" if value["collapsed"] == true => "expandable_blockquote".to_owned(),
                 "TextUrl" => "text_link".to_owned(),
                 "MentionName" => "text_mention".to_owned(),
                 _ => name

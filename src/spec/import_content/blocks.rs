@@ -164,9 +164,9 @@ impl Converter {
             }
             "Blockquote" | "BlockquoteBlocks" | "Pullquote" => {
                 let credit = self.text(&v["caption"], depth + 1)?;
-                if name == "Pullquote" || flag(&v["collapsed"]) {
+                if name == "Pullquote" {
                     return Ok(
-                        json!({"type":if name=="Pullquote"{"pullquote"}else{"expandable_blockquote"},"text":self.text(&v["text"],depth+1)?,"credit":credit}),
+                        json!({"type":"pullquote","text":self.text(&v["text"],depth+1)?,"credit":credit}),
                     );
                 }
                 let blocks = if v.get("blocks").is_some() {
@@ -174,7 +174,12 @@ impl Converter {
                 } else {
                     vec![json!({"type":"paragraph","text":self.text(&v["text"],depth+1)?})]
                 };
-                return Ok(json!({"type":"blockquote","blocks":blocks,"credit":credit}));
+                let kind = if flag(&v["collapsed"]) {
+                    "expandable_blockquote"
+                } else {
+                    "blockquote"
+                };
+                return Ok(json!({"type":kind,"blocks":blocks,"credit":credit}));
             }
             "List" | "OrderedList" => {
                 let source = array(&v["items"]);
