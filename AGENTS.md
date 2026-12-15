@@ -74,6 +74,7 @@ make fmt                                        # автоисправление
 
 | Нужно | Смотри |
 |---|---|
+| задачи форка, метки и термины | [задачи и PR](docs/agents/issue-tracker.md), [метки](docs/agents/triage-labels.md), [термины и решения](docs/agents/domain.md) |
 | новый метод Bot API для постов | `src/services/posts.rs` + `src/api/posts.rs` + тест |
 | новое событие из getUpdates | `src/services/updates/` (`handle_update`, `ALLOWED_UPDATES`) |
 | новая настройка | `src/settings.rs` + `.env.example` |
