@@ -4,16 +4,18 @@ export default async function ({ page, check, mockLog, push, until }) {
   const dm = { id: -1009, type: 'supergroup', title: 'Тест Direct Messages', is_direct_messages: true };
   await push({ message: { message_id: 50, date: Math.floor(Date.now() / 1000), chat: dm, from: { id: 5, first_name: 'Аня', username: 'anya' },
     text: 'Предлагаю пост про новый Bot API\nВторая строка', suggested_post_info: { state: 'pending', price: { currency: 'XTR', amount: 100 } } } });
-  let listed = '[]';
-  for (let i = 0; i < 20 && listed === '[]'; i++) {
-    await page.waitForTimeout(300);
-    listed = await page.evaluate(() => fetch('/api/suggested-posts?state=pending').then((r) => r.text()));
-  }
+  const listed = await until(() => page.evaluate(async () => {
+    const response = await fetch('/api/suggested-posts?state=pending');
+    if (!response.ok) throw new Error(`GET /api/suggested-posts: HTTP ${response.status}`);
+    return (await response.json()).some((s) => s.message_id === 50);
+  }), 20000);
+  if (!listed) throw new Error('Pending suggestion 50 did not reach the studio');
   await page.click('#side-tabs [data-tab=drafts]');
   await page.click('#side-tabs [data-tab=posts]');
-  await page.waitForSelector('#suggested li');
+  const suggestion = page.locator('#suggested li', { hasText: 'Предлагаю пост' });
+  await suggestion.waitFor();
   const row = await page.locator('#suggested').textContent();
-  await page.locator('#suggested li').first().click();
+  await suggestion.click();
   await page.waitForSelector('dialog[open] >> text=Предложенный пост', { timeout: 8000 }).catch(() => {});
   const dlg = await page.locator('dialog[open]').textContent();
   await page.screenshot({ path: 'test-results/ui/suggested-1400.png' }).catch(() => {});
