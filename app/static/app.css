@@ -96,7 +96,7 @@ dialog .ok { color: var(--ok); } dialog .w { color: var(--warn); }
   #view-tabs { display: flex; position: sticky; top: 0; z-index: 5; background: var(--panel); }
   #view-tabs button { flex: 1; }
   /* the header keeps what a phone needs: name, save, channel, send */
-  .brand, #spec-badge, #spec-refresh, #btn-undo, #btn-redo { display: none; }
+  .brand, #spec-badge:not(.has-gaps), #spec-refresh, #btn-undo, #btn-redo { display: none; }
   .title-input { flex: 1 1 140px; }
   body.view-preview .side, body.view-preview .editor { display: none; }
   body:not(.view-preview) .preview-col { display: none; }

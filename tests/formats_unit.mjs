@@ -31,7 +31,7 @@ try {
       { type: 'pre', language: 'js', text: 'if (a < 3) {\n  call();\n}\n' },
       { type: 'divider' },
       { type: 'blockquote', blocks: [{ type: 'paragraph', text: 'Quote' }], credit: 'Author' },
-      { type: 'expandable_blockquote', text: 'Fold me', credit: 'Author' },
+      { type: 'expandable_blockquote', blocks: [{ type: 'paragraph', text: { type: 'bold', text: 'Fold me' } }, { type: 'heading', size: 2, text: 'Second' }], credit: 'Author' },
       { type: 'details', summary: 'More', is_open: true, blocks: [{ type: 'paragraph', text: 'Body' }] },
       { type: 'list', items: [{ value: 3, blocks: [{ type: 'paragraph', text: 'Three' }] }, { value: 4, has_checkbox: true, is_checked: true, blocks: [{ type: 'paragraph', text: 'Done' }] }] },
       { type: 'table', is_bordered: true, cells: [[{ text: 'One', is_header: true, colspan: 2 }], [{ text: 'Two' }, { text: 'Three', align: 'right' }]] },
@@ -58,6 +58,13 @@ try {
       if (b.type === 'pre') { equal(parsed[0].text, b.text); equal(RichRender.render(sourcePost).querySelector('pre').textContent, b.text); }
       else equal(RichRender.outline(sourcePost), before);
       if (b.type === 'photo') equal(parsed[0].photo, b.photo);
+      if (b.type === 'expandable_blockquote') equal(parsed[0], b);
+    });
+    check('legacy folded draft keeps its formatted text on explicit conversion', () => {
+      const old = { type: 'expandable_blockquote', text: { type: 'bold', text: 'Old' }, credit: 'Author' };
+      const current = sourceToBlocks(blocksToSources([old]).html, 'html');
+      equal(current, [{ type: old.type, blocks: [{ type: 'paragraph', text: old.text }], credit: old.credit }]);
+      equal(RichRender.outline({ rich_message: { blocks: [old] } }), RichRender.outline({ rich_message: { blocks: current } }));
     });
     check('native Markdown heading/emphasis and lists become editable blocks', () => {
       const parsed = sourceToBlocks('# Title\n\n**Bold** and *italic*\n\n- [x] Done\n- Next', 'markdown');

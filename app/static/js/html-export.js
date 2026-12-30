@@ -1,12 +1,13 @@
 import { tr } from './i18n.js';
 // «В HTML»: the visual post as Telegram's rich HTML, put into the HTML tab only on request (docs/decisions/0018).
 // What every block and text element becomes is written by hand, like the preview in render.js, after
-// core.telegram.org/bots/api#rich-html-style. BLOCK_FIELDS and INLINE_FIELDS are the table: spec/coverage.py
-// (tests/test_spec_coverage.py) lists the spec's types missing there. Nothing is lost quietly: a type or a field not
+// core.telegram.org/bots/api#rich-html-style. The Rust spec coverage check compares BLOCK_FIELDS, INLINE_FIELDS
+// and PARTS with the spec to find new types, new fields and removed fields. A type or a field not
 // in the table, or a value HTML cannot say, refuses the whole export with the list of what and where, and the HTML
 // tab stays as it was. The result is read back the way the preview reads HTML and must outline the same as the blocks.
 import { openDialog, closeDialog } from './dialogs.js';
 import { clone, h, toast } from './dom.js';
+import { quoteForExport } from './formats.js';
 import { BLOCK_LABELS, RT_LABELS } from './labels.js';
 import { S } from './state.js';
 
@@ -21,7 +22,7 @@ export const BLOCK_FIELDS = {
   anchor: ['name'],
   list: ['items'],
   blockquote: ['blocks', 'credit'],
-  expandable_blockquote: ['text', 'credit'],
+  expandable_blockquote: ['blocks', 'credit'],
   pullquote: ['text', 'credit'],
   collage: ['blocks', 'caption'],
   slideshow: ['blocks', 'caption'],
@@ -75,6 +76,12 @@ const PARTS = {
   cell: ['text', 'is_header', 'colspan', 'rowspan', 'align', 'valign'],
   caption: ['text', 'credit'],
   location: ['latitude', 'longitude'],
+};
+// spec type → its fields HTML has no way to say: a post with one is refused («поле … не переносится в HTML»).
+// <tg-map> has no size (docs/decisions/0018). the spec coverage check reads the list: every other field of the spec
+// must be in the tables above
+export const NOT_IN_HTML = {
+  InputRichBlockMap: ['width', 'height'],
 };
 // RichMessageButton: exactly one action, written as <tg-button type="…"> with these attributes
 const ACTIONS = ['url', 'callback_data', 'web_app', 'login_url', 'switch_inline_query', 'switch_inline_query_current_chat', 'switch_inline_query_chosen_chat', 'copy_text', 'disabled'];
@@ -329,8 +336,9 @@ function write(blocks, opts, pretty) {
     return `<table${attrs([['bordered', !!b.is_bordered], ['striped', !!b.is_striped], ['compact', !!b.is_compact]])}>${cap}${rows}${nl(ind)}</table>`;
   };
 
-  const block = (b, where, ind) => {
-    if (!isObj(b)) { say(where, 'блок не по спецификации'); return ''; }
+  const block = (input, where, ind) => {
+    if (!isObj(input)) { say(where, 'блок не по спецификации'); return ''; }
+    const b = quoteForExport(input);
     const t = b.type;
     const here = `${where} («${own(BLOCK_LABELS, t) || t}»)`;
     const fields = own(BLOCK_FIELDS, t);
@@ -356,7 +364,7 @@ function write(blocks, opts, pretty) {
       case 'thinking': return `<tg-thinking>${text(b.text)}</tg-thinking>`;
       case 'list': return list(b, here, ind);
       case 'blockquote': return `<blockquote>${children(b.blocks, here, inner)}${b.credit !== undefined ? nl(inner) + credit(b, here) : ''}${nl(ind)}</blockquote>`;
-      case 'expandable_blockquote': return `<blockquote expandable>${text(b.text)}${credit(b, here)}</blockquote>`;
+      case 'expandable_blockquote': return `<blockquote expandable>${children(b.blocks, here, inner)}${b.credit !== undefined ? nl(inner) + credit(b, here) : ''}${nl(ind)}</blockquote>`;
       case 'pullquote': return `<aside>${text(b.text)}${credit(b, here)}</aside>`;
       // no line breaks inside: a collage or a slideshow takes whatever is in it as its items
       case 'collage': case 'slideshow':

@@ -31,7 +31,7 @@ Public accounts stop receiving new channel/group events when the user's admin ri
 
 Use this skill when the user wants to write, format, preview, publish, schedule or edit a Telegram post (usually in their channel), or asks what formatting the Bot API supports.
 
-Baseline knowledge below is for **Bot API 10.4 (09.11.2026)**. Telegram ships new formatting often, so step 1 is mandatory.
+Baseline knowledge below is for **Bot API 10.5 (22.11.2026)**. Telegram ships new formatting often, so step 1 is mandatory.
 
 ## 1. Check freshness first (every session)
 
@@ -46,8 +46,8 @@ curl -s $S/api/spec | jq '{version, release_date, source, changes: .changes[0]}'
 curl -s https://raw.githubusercontent.com/PaulSonOfLars/telegram-bot-api-spec/main/api.json | jq '{version, release_date}'
 ```
 
-- With the `rich-studio` MCP tools: `bot_api_status`, and `refresh_bot_api` to download the newest spec right now (the studio otherwise checks at startup and every 12 hours; a server studio answers `pinned`: its spec changes only with an image update, so say that instead of retrying). Both report `gaps`: blocks the editor has no Russian label or preview for yet. Such blocks still send fine; tell the user the preview may show them as a JSON stub.
-- If the version is newer than 10.4, read what changed before writing the post: `POST $S/api/spec/refresh` returns the diff (new types, fields, methods), and https://core.telegram.org/bots/api-changelog has the human description. Prefer the new features when they fit the user's goal and say which ones you used.
+- With the `rich-studio` MCP tools: `bot_api_status`, and `refresh_bot_api` to download the newest spec right now (the studio otherwise checks at startup and every 12 hours; a server studio answers `pinned`: its spec changes only with an image update, so say that instead of retrying). Read `gaps` for missing labels, preview or HTML export support. For `part: fields`, `field` names the affected field and `gone` indicates that the spec removed it. A new field may be absent from the preview and prevent HTML export.
+- If the version is newer than 10.5, read what changed before writing the post: `POST $S/api/spec/refresh` returns the diff (new types, fields, methods), and https://core.telegram.org/bots/api-changelog has the human description. Prefer the new features when they fit the user's goal and say which ones you used.
 - Exact fields of any type or method, from the current spec:
   `curl -s $S/api/spec/type/InputRichBlockTable | jq` (or `jq '.types.InputRichBlockTable' api.json`).
 - The HTML/Markdown tag grammar is not in api.json. It lives in https://core.telegram.org/bots/api#rich-message-formatting-options. When a tag below is marked ⚠️ or the version is newer, check that section (WebFetch may truncate the page; per-type pages at https://docs.aiogram.dev mirror the spec).
@@ -73,9 +73,9 @@ Which format:
 - **html**: covers everything, easiest to hand-edit.
 - **markdown**: GFM plus `||spoiler||`, `==marker==`, `$formula$` (Pandoc rules: `$5 и $10` is NOT a formula only because of the space and digit rules, check it), `$$block$$` on its own line, `[^1]` footnotes, and allowed HTML tags. Tables are always bordered and striped; `__x__` is bold, not underline; `~sub~` and `^sup^` do not exist (use `<sub>`, `<sup>`). A single line break inside a paragraph becomes a space: end the line with two spaces or `\` for a real break.
 
-## 3. Cheat sheet (10.4)
+## 3. Cheat sheet (10.5)
 
-Blocks (`type`): `paragraph{text}`, `heading{text,size 1-6}`, `pre{text,language?}`, `footer`, `divider`, `mathematical_expression{expression}` (LaTeX), `anchor{name}`, `list{items[{blocks,has_checkbox?,is_checked?,value?,type?}]}`, `blockquote{blocks,credit?}`, `expandable_blockquote{text,credit?}`, `pullquote{text,credit?}`, `collage{blocks,caption?}`, `slideshow{blocks,caption?}`, `table{cells[[{text?,is_header?,colspan?,rowspan?,align,valign}]],is_bordered?,is_striped?,is_compact?,caption?}`, `details{summary,blocks,is_open?}`, `map{location{latitude,longitude},zoom?,width?,height?,caption?}`, `buttons{buttons[1-8],align?}`, `photo|video|animation|audio|document|voice_note{<kind>: InputMedia*, caption?}`, `thinking` (drafts in private chats only).
+Blocks (`type`): `paragraph{text}`, `heading{text,size 1-6}`, `pre{text,language?}`, `footer`, `divider`, `mathematical_expression{expression}` (LaTeX), `anchor{name}`, `list{items[{blocks,has_checkbox?,is_checked?,value?,type?}]}`, `blockquote{blocks,credit?}`, `expandable_blockquote{blocks,credit?}`, `pullquote{text,credit?}`, `collage{blocks,caption?}`, `slideshow{blocks,caption?}`, `table{cells[[{text?,is_header?,colspan?,rowspan?,align,valign}]],is_bordered?,is_striped?,is_compact?,caption?}`, `details{summary,blocks,is_open?}`, `map{location{latitude,longitude},zoom?,width?,height?,caption?}`, `buttons{buttons[1-8],align?}`, `photo|video|animation|audio|document|voice_note{<kind>: InputMedia*, caption?}`, `thinking` (drafts in private chats only).
 Captions are `{text, credit?}`. Table cell `align` (left/center/right) and `valign` (top/middle/bottom) are required.
 
 List item = blocks, not text: `{"type":"list","items":[{"blocks":[{"type":"paragraph","text":"Пункт"}]}]}`.
@@ -85,7 +85,7 @@ Inline RichText: a string, an array, or `{type, text, ...}` with type `bold, ita
 Custom emoji: take `custom_emoji_id` from a configured pack (`GET /api/emoji/packs`; packs are added by a person in the editor's account menu, `t.me/addemoji/<code>`) and set `alternative_text` to the emoji itself — the preview renders the cached picture and Telegram shows the real one.
 
 HTML tags: `p h1-h6 b i u s sub sup mark code pre>code.language-x a[href] hr footer blockquote>cite aside(pullquote) ul ol li input[type=checkbox] details>summary table[bordered striped compact] caption tr th td[colspan rowspan align valign] figure figcaption img video audio`, plus `tg-spoiler, tg-emoji[emoji-id], tg-math, tg-math-block, tg-collage, tg-slideshow, tg-document, tg-thinking, tg-button-row`.
-Checked on the real Bot API (tests/telegram_parse/captured.json): `<blockquote expandable>` (`collapsed` gives a plain quote), `<tg-time unix format>text</tg-time>` (without text it is dropped), `<tg-map lat long zoom>`, `<tg-button-row align>` with `<tg-button type=url|copy_text|callback_data ...>`, footnote `<a href="#n1">` + `<tg-reference name="n1">` (without the reference it is a plain link), `<a href="#name">` to `<a name="name">`, `<a href="#">` = top of the post. `<span class="tg-spoiler">` is NOT a spoiler. A `<table>` without attributes has no borders; headers are centred by default.
+Checked on the real Bot API (tests/telegram_parse/captured.json): `<blockquote expandable>` holds blocks and an optional `<cite>`. Bare text becomes a paragraph (`collapsed` gives a plain quote), `<tg-time unix format>text</tg-time>` (without text it is dropped), `<tg-map lat long zoom>`, `<tg-button-row align>` with `<tg-button type=url|copy_text|callback_data ...>`, footnote `<a href="#n1">` + `<tg-reference name="n1">` (without the reference it is a plain link), `<a href="#name">` to `<a name="name">`, `<a href="#">` = top of the post. `<span class="tg-spoiler">` is NOT a spoiler. A `<table>` without attributes has no borders; headers are centred by default.
 
 The studio preview follows these rules. `send_preview_to_me` (and `preview-send`) answers with `parsed.input_blocks`: the post as Telegram parsed it, in `rich_message.blocks` form. Read it to confirm a formula, spoiler or table came out as meant; it can also be sent or saved as a visual draft. The editor shows the same check above its preview.
 
@@ -93,7 +93,7 @@ Media: put `tg://photo?id=X` (video/audio/document/animation/voice_note) in html
 
 Buttons: `RichMessageButton{text, style?: primary|success|danger|link, exactly one of url|callback_data|login_url|switch_inline_query|switch_inline_query_chosen_chat|copy_text{text}|disabled{}}`. Keyboard under the post: normal `reply_markup.inline_keyboard`; a button `url` needs a host: Telegram rejects the whole post for `https://` alone, and validation reports it as an error.
 
-Channels: no ordinary ephemeral sends, no `message_effect_id`, no `thinking`/drafts, no `web_app` buttons (use a t.me link). Bot API 10.4 permits a private reply to a callback query in a channel; use the callback reply shape below. `callback_data` needs a running bot. Bot API has no scheduling: use the studio scheduler.
+Channels: no ordinary ephemeral sends, no `message_effect_id`, no `thinking`/drafts, no `web_app` buttons (use a t.me link). Bot API 10.4 permits a private reply to a callback query in a channel; use the callback reply shape below. `callback_data` needs a running bot. Keep the bot’s current `callback_query_mode` when using `setMySettings`. The studio uses the callback’s `message` to find the post and count the click. Bot API has no scheduling: use the studio scheduler.
 
 Validation checks rich text limits, table columns, block count, nesting, numeric ranges, `poll_after`, comments and callback replies. Strings approaching 35 000 UTF-8 bytes may be silently truncated by Telegram even when accepted: split long text into paragraphs. Fix reported errors and describe warnings; a local preview is not Telegram acceptance. Pass `chat_ids` to `validate_post` for restrictions of checked destination chats; over HTTP repeat `/api/validate?chat_ids=@channel` in the query, outside the post. Unknown fields remain intact and produce warnings.
 

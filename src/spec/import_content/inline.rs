@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 use serde_json::{Value, json};
 
@@ -81,42 +82,68 @@ pub fn entities_text(
     entities: &[Value],
     warnings: &mut Vec<String>,
 ) -> Result<Value, ImportError> {
+    let spans = entity_spans(text, entities, warnings)?;
+    Ok(rich_range(text, 0, text.len(), &spans, warnings))
+}
+
+type Span<'a> = (usize, usize, &'a Value);
+
+fn entity_spans<'a>(
+    text: &str,
+    entities: &'a [Value],
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Span<'a>>, ImportError> {
     if text.chars().count() > 100_000 || entities.len() > 2000 {
         return Err(invalid(
             "Слишком много текста или диапазонов форматирования для импорта.",
         ));
     }
-    let raw = text.encode_utf16().collect::<Vec<_>>();
-    let mut boundaries = BTreeSet::from([0, raw.len()]);
+    // Telegram offsets count UTF-16 units. Only scalar boundaries have a UTF-8 byte offset.
+    let mut offsets = BTreeMap::new();
+    let mut units = 0;
+    for (byte, ch) in text.char_indices() {
+        offsets.insert(units, byte);
+        units += ch.len_utf16() as i64;
+    }
+    offsets.insert(units, text.len());
     let mut valid = Vec::new();
     for e in entities {
         let offset = e["offset"].as_i64().unwrap_or(-1);
         let length = e["length"].as_i64().unwrap_or(0);
         let end = offset.checked_add(length).unwrap_or(-1);
-        if offset < 0
-            || end <= offset
-            || end > raw.len() as i64
-            || String::from_utf16(&raw[..offset.max(0).min(raw.len() as i64) as usize]).is_err()
-            || String::from_utf16(&raw[..end.max(0).min(raw.len() as i64) as usize]).is_err()
+        if let (Some(&a), Some(&b)) = (offsets.get(&offset), offsets.get(&end))
+            && a < b
         {
+            valid.push((a, b, e));
+        } else {
             warnings.push("Некорректный диапазон форматирования пропущен.".to_owned());
-            continue;
         }
-        let a = offset as usize;
-        let b = end as usize;
-        boundaries.extend([a, b]);
-        valid.push((a, b, e));
     }
     valid.sort_by_key(|(a, b, _)| b - a);
+    Ok(valid)
+}
+
+fn rich_range(
+    text: &str,
+    from: usize,
+    to: usize,
+    spans: &[Span<'_>],
+    warnings: &mut Vec<String>,
+) -> Value {
+    let mut boundaries = BTreeSet::from([from, to]);
+    for &(a, b, _) in spans {
+        if a < to && b > from {
+            boundaries.extend([a.max(from), b.min(to)]);
+        }
+    }
     let points = boundaries.into_iter().collect::<Vec<_>>();
     let mut out = Vec::new();
     for pair in points.windows(2) {
         let a = pair[0];
         let b = pair[1];
-        let chunk =
-            String::from_utf16(&raw[a..b]).map_err(|_| invalid("Некорректный UTF-16 текст."))?;
+        let chunk = &text[a..b];
         let mut node = json!(chunk);
-        for (start, end, e) in &valid {
+        for (start, end, e) in spans {
             if *start > a || *end < b {
                 continue;
             }
@@ -129,8 +156,7 @@ pub fn entities_text(
                     let url = if !super::text(&e["url"]).is_empty() {
                         string(&e["url"])
                     } else {
-                        String::from_utf16(&raw[*start..*end])
-                            .map_err(|_| invalid("Некорректный UTF-16 текст."))?
+                        text[*start..*end].to_owned()
                     };
                     if !safe_link(&url).is_empty() {
                         node = json!({"type":"url","url":url,"text":node});
@@ -145,11 +171,82 @@ pub fn entities_text(
         }
         out.push(node);
     }
-    Ok(if out.is_empty() {
-        json!(text)
+    if out.is_empty() {
+        json!(&text[from..to])
     } else {
         json!(out)
-    })
+    }
+}
+
+/// Import block entities separately so a folded quote can contain formatted paragraphs.
+pub fn entities_blocks(
+    text: &str,
+    entities: &[Value],
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Value>, ImportError> {
+    let (mut blocks, inline): (Vec<_>, Vec<_>) = entity_spans(text, entities, warnings)?
+        .into_iter()
+        .partition(|(_, _, e)| {
+            matches!(
+                e["type"].as_str(),
+                Some("pre" | "blockquote" | "expandable_blockquote")
+            )
+        });
+    blocks.sort_by_key(|(a, b, _)| (*a, std::cmp::Reverse(*b)));
+    let mut result = Vec::new();
+    let mut cursor = 0;
+    for (start, end, e) in blocks {
+        if start < cursor {
+            warnings.push("Вложенный блочный диапазон перенесён как текст.".into());
+            continue;
+        }
+        result.extend(paragraphs(text, cursor, start, &inline, warnings));
+        let block = if e["type"] == "pre" {
+            let mut pre = json!({"type":"pre","text":&text[start..end]});
+            if let Some(lang) = e["language"].as_str() {
+                pre["language"] = json!(lang);
+            }
+            pre
+        } else {
+            json!({"type":e["type"], "blocks":paragraphs(text, start, end, &inline, warnings)})
+        };
+        result.push(block);
+        cursor = end;
+    }
+    result.extend(paragraphs(text, cursor, text.len(), &inline, warnings));
+    Ok(result)
+}
+
+fn paragraphs(
+    text: &str,
+    from: usize,
+    to: usize,
+    spans: &[Span<'_>],
+    warnings: &mut Vec<String>,
+) -> Vec<Value> {
+    static BLANK: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\n\s*\n").unwrap_or_else(|e| panic!("blank line: {e}"))
+    });
+    let mut start = from;
+    let mut result = Vec::new();
+    for (end, next) in BLANK
+        .find_iter(&text[from..to])
+        .map(|m| (from + m.start(), from + m.end()))
+        .chain([(to, to)])
+    {
+        let raw = &text[start..end];
+        let trimmed = raw.trim_matches('\n');
+        if !trimmed.is_empty() {
+            let a = end - raw.trim_start_matches('\n').len();
+            let mut rich = rich_range(text, a, a + trimmed.len(), spans, warnings);
+            if let Some([plain @ Value::String(_)]) = rich.as_array().map(Vec::as_slice) {
+                rich = plain.clone();
+            }
+            result.push(json!({"type":"paragraph","text":rich}));
+        }
+        start = next;
+    }
+    result
 }
 
 pub fn escape_html(text: &str) -> String {

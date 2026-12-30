@@ -16,6 +16,13 @@ function keys(value, allowed) {
 const tag = (name, body, attrs = '') => `<${name}${attrs}>${body}</${name}>`;
 const attr = (name, value) => value === undefined ? '' : ` ${name}="${esc(value)}"`;
 
+/** Convert a 10.4 quote on explicit export. Stored drafts and outgoing payloads keep their original fields. */
+export function quoteForExport(block) {
+  if (block.type !== 'expandable_blockquote' || Object.hasOwn(block, 'blocks') || !Object.hasOwn(block, 'text')) return block;
+  const { text, ...quote } = block;
+  return { ...quote, blocks: [{ type: 'paragraph', text }] };
+}
+
 /** Convert supported blocks to both source formats, retaining full media objects in the media list. */
 export function blocksToSources(blocks, existingMedia = []) {
   const media = copy(existingMedia);
@@ -64,9 +71,13 @@ export function blocksToSources(blocks, existingMedia = []) {
     if (t === 'divider') { keys(b, 'type'); return markdown ? '---' : '<hr>'; }
     if (t === 'anchor') { keys(b, 'type name'); return tag('a', '', attr('name', b.name)); }
     if (t === 'mathematical_expression') { keys(b, 'type expression'); return tag('tg-math-block', esc(b.expression)); }
-    if (t === 'blockquote') { keys(b, 'type blocks credit'); return tag('blockquote', b.blocks.map((x) => render(x)).join('') + (b.credit ? tag('cite', inline(b.credit)) : '')); }
-    if (t === 'pullquote' || t === 'expandable_blockquote') {
-      keys(b, 'type text credit'); return tag(t === 'pullquote' ? 'aside' : 'blockquote', inline(b.text) + (b.credit ? tag('cite', inline(b.credit)) : ''), t === 'expandable_blockquote' ? ' expandable' : '');
+    if (t === 'blockquote' || t === 'expandable_blockquote') {
+      const quote = quoteForExport(b);
+      keys(quote, 'type blocks credit');
+      return tag('blockquote', quote.blocks.map((x) => render(x)).join('') + (quote.credit ? tag('cite', inline(quote.credit)) : ''), t === 'expandable_blockquote' ? ' expandable' : '');
+    }
+    if (t === 'pullquote') {
+      keys(b, 'type text credit'); return tag('aside', inline(b.text) + (b.credit ? tag('cite', inline(b.credit)) : ''));
     }
     if (t === 'details') { keys(b, 'type summary blocks is_open'); return tag('details', tag('summary', inline(b.summary)) + b.blocks.map((x) => render(x)).join(''), b.is_open ? ' open' : ''); }
     if (t === 'collage' || t === 'slideshow') { keys(b, 'type blocks caption'); return tag('tg-' + t, b.blocks.map((x) => render(x)).join('') + caption(b.caption)); }
@@ -181,8 +192,9 @@ export function sourceToBlocks(source, format, media = []) {
       } else if (t === 'tg-math-block') { attrs(n); if (n.children.length) fail(t); out.push({ type: 'mathematical_expression', expression: n.textContent }); }
       else if (t === 'blockquote' || t === 'aside') {
         attrs(n, t === 'blockquote' ? 'expandable' : ''); const credit = child(n, 'cite');
-        const basic = t === 'blockquote' && !n.hasAttribute('expandable');
-        out.push({ type: basic ? 'blockquote' : t === 'aside' ? 'pullquote' : 'expandable_blockquote', ...(basic ? { blocks: inner(['cite']) } : { text: rt(content(n, ['cite'])) }), ...(credit ? { credit: rt(credit.childNodes) } : {}) });
+        const quote = t === 'aside' ? { type: 'pullquote', text: rt(content(n, ['cite'])) }
+          : { type: n.hasAttribute('expandable') ? 'expandable_blockquote' : 'blockquote', blocks: inner(['cite']) };
+        out.push({ ...quote, ...(credit ? { credit: rt(credit.childNodes) } : {}) });
       } else if (t === 'details') {
         attrs(n, 'open'); const summary = child(n, 'summary'); if (!summary) fail('<details>');
         out.push({ type: 'details', summary: rt(summary.childNodes), blocks: inner(['summary']), ...(n.hasAttribute('open') ? { is_open: true } : {}) });

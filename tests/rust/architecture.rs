@@ -9,29 +9,14 @@ use std::path::{Path, PathBuf};
 const LAYERS: &[&str] = &["api", "mcp_tools", "services", "store", "telegram", "spec"];
 
 #[test]
-fn chrono_maintenance_exception_expires() -> Result<(), Box<dyn std::error::Error>> {
-    let policy = include_str!("../../deny.toml");
-    let Some(exception) = policy
-        .lines()
-        .find(|line| line.contains("id = \"RUSTSEC-2026-0543\""))
-    else {
-        return Ok(());
-    };
-    let marker = "review-by=";
-    let start = exception
-        .find(marker)
-        .ok_or("chrono exception needs review-by=YYYY-MM-DD")?
-        + marker.len();
-    let deadline = exception
-        .get(start..start + 10)
-        .ok_or("invalid advisory deadline")?;
-    let format = time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")?;
-    let deadline = time::Date::parse(deadline, &format)?;
+fn mcp_server_build_keeps_chrono_out_of_the_dependency_graph() {
+    // rmcp's default features would bring chrono back through the SDK and schemars.
     assert!(
-        time::OffsetDateTime::now_utc().date() <= deadline,
-        "RUSTSEC-2026-0543 exception expired: remove chrono through an upstream SDK update or review the dependency explicitly"
+        !include_str!("../../Cargo.lock")
+            .lines()
+            .any(|line| line == "name = \"chrono\""),
+        "RUSTSEC-2026-0543: check rmcp features and run cargo tree -i chrono"
     );
-    Ok(())
 }
 
 const SHARED: &[&str] = &[
